@@ -1,4 +1,4 @@
-"""El juguete de la serie L6 (flow matching): esquivar un árbol.
+"""El juguete de las series L6 (flow matching) y L8 (autoencoders): esquivar un árbol.
 
 El robot está en el origen y el árbol adelante. Cada demostración es el punto
 por donde la persona pasó al costado del árbol: unos por la izquierda, otros
@@ -55,6 +55,61 @@ def draw_scene(ax, demos: torch.Tensor | None = None, title: str | None = None, 
     ax.set_xlim(-2.0, 2.0)
     ax.set_ylim(-0.5, 3.0)
     ax.set_aspect("equal")
+    if title:
+        ax.set_title(title)
+    return ax
+
+
+# ---------------------------------------------------------------------------
+# El árbol que se mueve (serie L8).
+#
+# Para ver qué guarda una pista hace falta que la escena cambie: si el árbol
+# está siempre en el mismo lugar, no hay forma de distinguir "guardó el lado"
+# de "guardó la respuesta". Acá todo es una sola dimensión: la observación es
+# dónde está el árbol (al costado) y la acción es por dónde pasó el robot.
+# ---------------------------------------------------------------------------
+
+MOVING_TREE_RANGE = (-1.0, 1.0)
+MOVING_TREE_SPREAD = 0.1
+
+
+def sample_moving_tree(n: int, left_fraction: float = 0.5, seed: int = 0):
+    """`n` escenas: (dónde está el árbol, de qué lado pasó la persona, por dónde pasó).
+
+    Las tres salen con forma (n, 1). El lado es −1 (izquierda) o +1 (derecha), en
+    la proporción exacta `left_fraction`; la demo pasa a 1 del árbol, con un poco de
+    ruido.
+    """
+    generator = torch.Generator().manual_seed(seed)
+    low, high = MOVING_TREE_RANGE
+    tree = low + (high - low) * torch.rand(n, 1, generator=generator)
+    went_left = torch.randperm(n, generator=generator)[:, None] < round(n * left_fraction)
+    side = torch.where(went_left, -1.0, 1.0)
+    demo = tree + side + MOVING_TREE_SPREAD * torch.randn(n, 1, generator=generator)
+    return tree, side, demo
+
+
+def in_tree(tree: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
+    """Si la acción pasa por adentro de la copa del árbol."""
+    return (action - tree).abs() < TREE_RADIUS
+
+
+def draw_moving_tree(ax, tree, action, color=None, title: str | None = None, s: float = 6, alpha: float = 0.5):
+    """Cada escena es un punto: dónde estaba el árbol (eje x) y por dónde pasó el robot (eje y).
+
+    La franja verde es el árbol: un punto ahí adentro es un robot que lo chocó.
+    """
+    xs = np.linspace(*MOVING_TREE_RANGE, 2)
+    ax.fill_between(xs, xs - TREE_RADIUS, xs + TREE_RADIUS, color="forestgreen", alpha=0.2, lw=0)
+    ax.plot(xs, xs, color="saddlebrown", lw=1)
+    tree, action = np.asarray(tree).ravel(), np.asarray(action).ravel()
+    if color is None:
+        color = [LEFT_COLOR if a < t else RIGHT_COLOR for t, a in zip(tree, action)]
+    ax.scatter(tree, action, s=s, c=color, alpha=alpha)
+    ax.set_xlabel("dónde está el árbol")
+    ax.set_ylabel("por dónde pasa el robot")
+    ax.set_xlim(*MOVING_TREE_RANGE)
+    ax.set_ylim(-2.4, 2.4)
     if title:
         ax.set_title(title)
     return ax
